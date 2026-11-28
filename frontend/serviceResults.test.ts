@@ -36,6 +36,21 @@ describe('service availability', () => {
     expect(probeAvailability({ ...pass, probe: 'https-data' })).toBe('unconfirmed')
     expect(probeAvailability({ ...pass, probe: 'https-data', bodyBytes: 601 })).toBe('available')
   })
+
+  it('separates CDN discovery, verified TLS, and video sample availability', () => {
+    const tlsOnly: Row = { ...pass, probe: 'youtube-cdn', stage: 'tls', status: 'unobservable',
+      httpStatus: undefined, cdnRef: 'video-node', reason: 'youtube_cdn_tls_only' }
+    expect(probeAvailability(tlsOnly)).toBe('unconfirmed')
+    expect(connectionStages([tlsOnly])).toEqual(expect.arrayContaining([
+      { stage: 'discovery', state: 'available', observed: true },
+      { stage: 'tls', state: 'available', observed: true },
+      { stage: 'transfer', state: 'unconfirmed', observed: false },
+    ]))
+    const sample = { ...tlsOnly, stage: 'transfer', status: 'http_response', httpStatus: 206, bodyBytes: 1024, tlsVerified: true }
+    expect(probeAvailability({ ...sample, tlsVerified: false })).toBe('unconfirmed')
+    expect(probeAvailability(sample)).toBe('available')
+    expect(protocolResults([sample])).toContainEqual({ protocol: 'youtube', state: 'available' })
+  })
 })
 
 describe('Check All comparison', () => {

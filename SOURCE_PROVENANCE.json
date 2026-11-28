@@ -1,7 +1,7 @@
 {
   "schema": "solovey.component.source-provenance/v1",
   "component": "blockcheck",
-  "policy": "Only pinned ZapretGUI target data and service-oriented run behavior are adapted. No Windows executable, dynamic discovery, branding assets or separately licensed transfer-test data are used.",
+  "policy": "Only pinned ZapretGUI target data and applicable service-oriented diagnostics are adapted. No Windows executable, branding assets or separately licensed transfer-test data are used.",
   "sourceOwners": ["github.com/MalenkiySolovey/solovey-component-blockcheck"],
   "defaults": {
     "repository": "https://ywumezrlvv.zapret.moe/zapretdiscordyoutube/zapretgui",
@@ -12,7 +12,7 @@
   },
   "diagnosticReference": {
     "commit": "47a1b0d7c4acb0426bdaf0c2f03a40df458a7e91",
-    "paths": ["src/utils/chrome_https.py", "src/diagnostics/protocol_probe.py"],
-    "scope": "Client-profile contrast as an observation, not a filtering claim. Independent implementation uses the existing pinned Go uTLS Chrome 133 profile and Go HTTP/2, not ZapretGUI code or browser settings."
+    "paths": ["src/utils/chrome_https.py", "src/diagnostics/protocol_probe.py", "src/blockcheck/googlevideo_discovery.py", "src/diagnostics/video_nodes.py"],
+    "scope": "Client-profile contrast as an observation, not a filtering claim, uses pinned Go uTLS Chrome 133 and Go HTTP/2. YouTube discovery adapts the fixed endpoints, mapping alphabet and signed sample behavior through the admitted BlockCheck path. No browser, alternate resolver, or playback session is used."
   }
 }

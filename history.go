@@ -150,6 +150,7 @@ func (c *HistoryCapture) Observe(event SuiteEvent) (*HistoryRun, *HistoryGroup) 
 
 func historyResult(row Result) Result {
 	row.AttemptedAddress, row.Proof = "", nil
+	row.CDNHost = ""
 	row.Socket = historySocket(row.Socket)
 	row.DNSSocket = historySocket(row.DNSSocket)
 	return row

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Report, Row } from './api'
 import { authenticatesDNSSet, comparable, compareProbeResults, dnsDifference } from './comparison'
+import { compareGroupRuns } from './serviceResults'
 
 function answer(overrides: Partial<Row> = {}): Row {
   return { target: 0, targetRef: 'fixture', probe: 'dns', stage: 'dns', status: 'dns_response', elapsedMs: 1,
@@ -12,6 +13,20 @@ function report(rows: Row[], overrides: Partial<Report> = {}): Report {
     groupId: 'fixture', groupRevision: 'fixture-revision', family: 'ipv4', pathEvidence: { host: { id: 'local' }, scope: 'outbound-pinned-ip' },
     startedAt: '2026-11-25T17:00:00Z', results: rows, ...overrides }
 }
+
+it('only compares media samples for the same discovered node and source', () => {
+  const sample = answer({ probe: 'youtube-cdn', status: 'http_response', stage: 'transfer',
+    cdnRef: 'local-video-node', cdnSource: 'player', httpStatus: 200, bodyBytes: 1024, tlsVerified: true })
+  const interrupted = { ...sample, status: 'stream_closed' }
+  const a = report([answer(), sample])
+  expect(compareProbeResults(a, report([answer(), interrupted]))?.outcomes).toEqual(['same', 'different'])
+  expect(compareProbeResults(a, report([answer(), { ...interrupted, cdnRef: 'another-node' }]))?.outcomes)
+    .toEqual(['same', 'unconfirmed'])
+  expect(comparable(report([sample]), report([{ ...sample, cdnRef: undefined }]))).toBe(false)
+  expect(compareGroupRuns(a, [report([answer(), interrupted])])).toMatchObject({ kind: 'comparable', changes: 1 })
+  expect(compareGroupRuns(a, [report([answer(), { ...interrupted, cdnRef: 'another-node' }])]))
+    .toMatchObject({ kind: 'comparable', changes: 0 })
+})
 
 describe('DNS comparison', () => {
   it.each([

@@ -31,6 +31,7 @@ const (
 	HTTPSChrome Probe = "https-chrome"
 	HTTPData    Probe = "http-data"
 	HTTPSData   Probe = "https-data"
+	YouTubeCDN  Probe = "youtube-cdn"
 	DNSUDP      Probe = "dns-udp"
 	DNSTCP      Probe = "dns-tcp"
 	DoT         Probe = "dot"
@@ -43,7 +44,7 @@ const (
 	ICMP        Probe = "icmp"
 )
 
-var knownProbes = [...]Probe{DNS, TCP, TLS, TLS12, TLS13, HTTP, HTTPS, HTTPSChrome, HTTPData, HTTPSData, DNSUDP, DNSTCP, DoT, DoH, DoQ, DoH3, QUIC, HTTP3, STUN, ICMP}
+var knownProbes = [...]Probe{DNS, TCP, TLS, TLS12, TLS13, HTTP, HTTPS, HTTPSChrome, HTTPData, HTTPSData, YouTubeCDN, DNSUDP, DNSTCP, DoT, DoH, DoQ, DoH3, QUIC, HTTP3, STUN, ICMP}
 
 const (
 	CatalogSchema   = "solovey.blockcheck.groups/v1"
@@ -279,7 +280,8 @@ func (t Target) validate() error {
 	}
 	seen := map[Probe]bool{}
 	for _, probe := range t.Probes {
-		if seen[probe] || !slices.Contains(knownProbes[:], probe) || (t.Port != 0 && probe != STUN) {
+		if seen[probe] || !slices.Contains(knownProbes[:], probe) || (t.Port != 0 && probe != STUN) ||
+			probe == YouTubeCDN && t.Host != youtubeMediaTarget {
 			return ErrInvalidGroup
 		}
 		seen[probe] = true

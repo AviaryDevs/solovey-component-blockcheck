@@ -24,6 +24,20 @@ single-group import request size does not limit the whole catalog.
 Quick runs use the configured probes. On a Deep run, HTTP/HTTPS and TLS probes
 add applicable transfer, exact TLS 1.2/1.3 and Chrome-profile HTTPS probes
 without editing the group.
+For the YouTube media redirector, a deep HTTPS check also discovers a CDN node
+using the selected path. It reads a bounded, verified YouTube watch-page response
+with the reference's HTTP headers (not a browser TLS profile),
+then tries fixed HTTPS and HTTP mapping endpoints if necessary. A reported node
+is independently resolved and admitted by the same path. An unsigned mapping
+does not authenticate the node; the endpoint still must pass certificate
+verification. If the page provides a signed GoogleVideo `/videogoodput` resource,
+the probe samples at most 64 KiB from that resource; a response identified as
+HTML is not counted as a data sample. Otherwise it reports only
+the observed TLS result. No URL is followed outside the fixed discovery and media
+scope, and no signed query is stored or displayed. Absence of a node does not
+prove a video endpoint failed. A sample is not proof of playback, full throughput,
+or identical egress for both requests on a `PANEL` ingress. Detailed comparison
+requires the same discovered node and source; history omits the literal node.
 HTTP/HTTPS checks use `HEAD /`. Transfer checks use `GET /` and read up to 64 KiB
 of body without following redirects or retaining response data. TLS always uses
 normal certificate verification. DNS probing is delegated to the selected path,

@@ -12,6 +12,7 @@ type Socket = { interface?: string; egress?: string; outsidePanel?: boolean; rou
 export type Finding = { code: string; confidence: 'observed' | 'indicative'; alternatives?: string[] }
 export type GroupFinding = Finding & { target: number; probes: string[] }
 export type Row = Cell & { targetRef: string; status: string; reason?: string; elapsedMs: number; addressFamily?: string; attemptedAddress?: string;
+  cdnHost?: string; cdnRef?: string; cdnSource?: string;
   dnsContext?: string; dnsTransport?: string; dnsConfiguredTransport?: string; dnsRcode?: number; answerCount?: number; answerDigest?: string;
   tlsVerified?: boolean; tlsVersion?: string; tlsProfile?: string; httpStatus?: number; httpProtocol?: string; stage?: string; interpretation?: Finding;
   httpResponseStartMs?: number; bodyBytes?: number; bodyReadMs?: number; bodyMaxGapMs?: number; bodyExpected?: number; socket?: Socket; dnsSocket?: Socket }
@@ -105,5 +106,5 @@ export function redacted(report: Report): Report {
   const { mode } = report.path
   const evidence = report.pathEvidence
   return { ...report, path: { mode }, pathEvidence: evidence && { host: evidence.host, scope: evidence.scope, generation: evidence.generation },
-    results: report.results.map(row => ({ ...row, socket: undefined, dnsSocket: undefined, attemptedAddress: undefined })) }
+    results: report.results.map(row => ({ ...row, socket: undefined, dnsSocket: undefined, attemptedAddress: undefined, cdnHost: undefined })) }
 }

@@ -172,6 +172,9 @@ type Result struct {
 	ElapsedMS              int64            `json:"elapsedMs"`
 	AddressFamily          Family           `json:"addressFamily,omitempty"`
 	AttemptedAddress       string           `json:"attemptedAddress,omitempty"`
+	CDNHost                string           `json:"cdnHost,omitempty"`
+	CDNRef                 string           `json:"cdnRef,omitempty"`
+	CDNSource              string           `json:"cdnSource,omitempty"`
 	address                netip.Addr       // binary pairing key for TLS observations
 	DNSContext             string           `json:"dnsContext,omitempty"`
 	DNSTransport           string           `json:"dnsTransport,omitempty"`
@@ -378,7 +381,7 @@ func probeCell(ctx context.Context, cell Cell, target Target, path Path, pathErr
 	case pathErr != nil:
 		row.Status, row.Reason = PathUnavailable, pathReason(pathErr)
 	default:
-		probeCtx, cancel := context.WithTimeout(ctx, ProbeBudget)
+		probeCtx, cancel := context.WithTimeout(ctx, probeBudget(cell.Probe))
 		defer cancel()
 		if err := path.Current(probeCtx); err != nil {
 			row.Status, row.Reason = Unobservable, pathReason(err)
@@ -417,7 +420,10 @@ func attachProof(row *Result, ref operationref.Reference, groupRevision string, 
 }
 
 func (r Result) positive() bool {
-	if r.Probe == HTTPData || r.Probe == HTTPSData {
+	if r.Probe == YouTubeCDN && !r.TLSVerified {
+		return false
+	}
+	if r.Probe == HTTPData || r.Probe == HTTPSData || r.Probe == YouTubeCDN {
 		return r.Status == HTTPResponse && r.HTTPStatus >= 200 && r.HTTPStatus < 300 && r.BodyBytes > 0
 	}
 	return r.Status == OK || r.Status == HTTPResponse && r.HTTPStatus >= 200 && r.HTTPStatus < 300 ||
@@ -452,7 +458,8 @@ func Comparable(a, b Report) bool {
 		return false
 	}
 	return slices.EqualFunc(a.Results, b.Results, func(a, b Result) bool {
-		return a.Cell == b.Cell && a.TargetRef == b.TargetRef && comparableStatus(a.Status) && comparableStatus(b.Status)
+		return a.Cell == b.Cell && a.TargetRef == b.TargetRef && comparableStatus(a.Status) && comparableStatus(b.Status) &&
+			(a.Probe != YouTubeCDN || a.CDNRef != "" && a.CDNRef == b.CDNRef && a.CDNSource == b.CDNSource)
 	})
 }
 
@@ -477,6 +484,7 @@ func (r Report) Redacted() Report {
 		r.Results[i].Socket = nil
 		r.Results[i].DNSSocket = nil
 		r.Results[i].AttemptedAddress = ""
+		r.Results[i].CDNHost = ""
 	}
 	return r
 }
