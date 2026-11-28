@@ -1,5 +1,5 @@
 import type { Report, Row } from './api'
-import { probeAvailability, reportContext } from './serviceResults'
+import { probeAvailability, reportContext, sameProbeDestination } from './serviceResults'
 
 const observed = new Set(['ok', 'dns_response', 'http_response', 'resolution_failed', 'timeout', 'connection_refused',
   'connection_failed', 'connection_reset', 'stream_closed', 'tls_failed', 'quic_failed', 'certificate_invalid', 'protocol_error'])
@@ -16,13 +16,14 @@ export function comparable(a: Report, b: Report): boolean {
       !Number.isFinite(timeDelta) || timeDelta > 15 * 60 * 1000) return false
   return a.results.every((row, index) => sameProbe(row, b.results[index])) && a.results.some((row, index) => {
     const other = b.results[index]
-    return observed.has(row.status) && observed.has(other.status) || dnsDifference(row, other) !== undefined
+    return (sameProbeDestination(row, other) && observed.has(row.status) && observed.has(other.status)) || dnsDifference(row, other) !== undefined
   })
 }
 
 type Outcome = 'same' | 'different' | 'unconfirmed'
 
 function compareProbe(a: Row, b: Row): Outcome {
+  if (!sameProbeDestination(a, b)) return 'unconfirmed'
   if (dnsDifference(a, b)) return 'different'
   const first = probeAvailability(a), second = probeAvailability(b)
   if (first === 'unconfirmed' || second === 'unconfirmed') return 'unconfirmed'
@@ -62,6 +63,6 @@ export function dnsDifference(a: Row, b: Row): DNSDifference | undefined {
 // Correlate observations already made on this path. A verified certificate
 // authenticates one attempted address, not the entire set or the resolver.
 export function authenticatesDNSSet(reply: Row, report: Report): boolean {
-  return reply.status === 'dns_response' && !!reply.answerDigest && report.results.some(row => row.target === reply.target &&
+  return reply.status === 'dns_response' && !!reply.answerDigest && report.results.some(row => row.target === reply.target && !row.cdnRef &&
     row.targetRef === reply.targetRef && row.answerDigest === reply.answerDigest && row.tlsVerified === true)
 }

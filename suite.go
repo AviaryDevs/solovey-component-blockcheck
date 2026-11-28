@@ -91,6 +91,7 @@ func prepareSuite(catalog Catalog, req SuiteRequest) ([]plannedGroup, SuiteProgr
 		groups = []Group{group}
 	}
 	var plan []plannedGroup
+	budget := ProbeBudget
 	for _, group := range groups {
 		if req.All && group.Disabled {
 			continue
@@ -102,7 +103,10 @@ func prepareSuite(catalog Catalog, req SuiteRequest) ([]plannedGroup, SuiteProgr
 			return nil, progress, 0, err
 		}
 		if req.Depth == Deep {
-			cells = deepCells(cells)
+			cells = deepCells(cells, group.Targets)
+		}
+		for _, cell := range cells {
+			budget += 2*ProbeBudget + probeBudget(cell.Probe)
 		}
 		group.Targets = slices.Clone(group.Targets)
 		for i := range group.Targets {
@@ -122,7 +126,7 @@ func prepareSuite(catalog Catalog, req SuiteRequest) ([]plannedGroup, SuiteProgr
 	// Size the job deadline for serial execution so resource pressure can
 	// reduce concurrency without truncating the selected groups. Each batch
 	// has its own probe budget and two before/after path observations.
-	return plan, progress, ProbeBudget + time.Duration(progress.TotalProbes)*3*ProbeBudget, nil
+	return plan, progress, budget, nil
 }
 
 // CancelSuite cancels only the matching foreground operation. It leaves the

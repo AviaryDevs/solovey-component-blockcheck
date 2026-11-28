@@ -24,7 +24,23 @@ const maxDNSAddresses = 64
 const maxTransferBytes = 64 << 10
 const maxTransferFramingBytes = 32 << 10
 
+type httpProbeBody func(*Result, *http.Response, *io.LimitedReader)
+
+type httpProbeRequest struct {
+	request *http.Request
+	body    httpProbeBody
+	roots   *x509.CertPool
+}
+
 func performProbe(ctx context.Context, row *Result, target Target, path Path, family Family, permit func(netip.Addr) bool) {
+	if row.Probe == YouTubeCDN {
+		probeYouTubeCDN(ctx, row, path, family, permit, nil)
+		return
+	}
+	performEndpointProbe(ctx, row, target, path, family, permit, httpProbeRequest{})
+}
+
+func performEndpointProbe(ctx context.Context, row *Result, target Target, path Path, family Family, permit func(netip.Addr) bool, exchange httpProbeRequest) {
 	resolverProbe := DNS
 	needsSocket := false
 	dial := path.DialTCP
@@ -240,7 +256,9 @@ func performProbe(ctx context.Context, row *Result, target Target, path Path, fa
 	stream := conn
 	switch row.Probe {
 	case TLS, TLS12, TLS13, HTTPS, HTTPSData:
-		secure := handshake(ctx, row, stream, probeTLSConfig(row.Probe, target.Host))
+		config := probeTLSConfig(row.Probe, target.Host)
+		config.RootCAs = exchange.roots
+		secure := handshake(ctx, row, stream, config)
 		if secure == nil {
 			return
 		}
@@ -249,6 +267,10 @@ func performProbe(ctx context.Context, row *Result, target Target, path Path, fa
 			return
 		}
 		stream = secure
+	}
+	if exchange.request != nil {
+		probeHTTPExchange(row, stream, exchange.request, exchange.body)
+		return
 	}
 	probeHTTP(row, target.Host, stream)
 }
@@ -306,18 +328,27 @@ func handshake(ctx context.Context, row *Result, stream net.Conn, config *tls.Co
 	return secure
 }
 
-func probeHTTP(row *Result, host string, stream io.ReadWriter) {
-	row.Stage = StageHTTP
+func newProbeRequest(method, host string, target *url.URL) *http.Request {
 	authority := host
 	if strings.Contains(authority, ":") {
 		authority = "[" + authority + "]"
 	}
-	request := &http.Request{Method: http.MethodHead, URL: &url.URL{Path: "/"}, Host: authority, Header: http.Header{}, Close: true}
-	transfer := row.Probe == HTTPData || row.Probe == HTTPSData
-	if transfer {
+	return &http.Request{Method: method, URL: target, Host: authority, Header: http.Header{}, Close: true}
+}
+
+func probeHTTP(row *Result, host string, stream io.ReadWriter) {
+	request := newProbeRequest(http.MethodHead, host, &url.URL{Path: "/"})
+	var body httpProbeBody
+	if row.Probe == HTTPData || row.Probe == HTTPSData {
 		request.Method = http.MethodGet
 		request.Header.Set("Accept-Encoding", "identity")
+		body = receiveTransferSample
 	}
+	probeHTTPExchange(row, stream, request, body)
+}
+
+func probeHTTPExchange(row *Result, stream io.ReadWriter, request *http.Request, body httpProbeBody) {
+	row.Stage = StageHTTP
 	timing := responseStart{started: time.Now()}
 	if err := request.Write(stream); err != nil {
 		row.Status = classify(err, ProtocolError)
@@ -346,12 +377,8 @@ func probeHTTP(row *Result, host string, stream io.ReadWriter) {
 				}
 				row.HTTPProtocol = response.Proto
 			}
-			if transfer && response.StatusCode < 300 {
-				if response.Body == http.NoBody {
-					row.Reason = "http_no_transfer_body"
-				} else {
-					readTransfer(row, response, raw)
-				}
+			if body != nil && response.StatusCode < 300 {
+				body(row, response, raw)
 			}
 			return
 		case response.StatusCode < 100 || response.StatusCode == 101 || response.StatusCode >= 200:
@@ -362,7 +389,11 @@ func probeHTTP(row *Result, host string, stream io.ReadWriter) {
 	row.Status, row.Reason = ProtocolError, "http_informational_response_limit"
 }
 
-func readTransfer(row *Result, response *http.Response, raw *io.LimitedReader) {
+func receiveTransferSample(row *Result, response *http.Response, raw *io.LimitedReader) {
+	if response.Body == http.NoBody {
+		row.Reason = "http_no_transfer_body"
+		return
+	}
 	row.Stage = StageTransfer
 	if response.ContentLength > 0 {
 		row.BodyExpected = response.ContentLength

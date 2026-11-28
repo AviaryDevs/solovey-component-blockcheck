@@ -8,12 +8,13 @@ export const availabilityColor: Record<Availability, string | undefined> = {
 
 const dns = new Set(['dns', 'dns-udp', 'dns-tcp', 'dot', 'doh', 'doq', 'doh3'])
 const web = new Set(['http', 'https', 'https-chrome', 'http3'])
-const transfer = new Set(['http-data', 'https-data'])
+const transfer = new Set(['http-data', 'https-data', 'youtube-cdn'])
 const tls = new Set(['tls', 'tls12', 'tls13'])
 const failed = new Set(['resolution_failed', 'timeout', 'connection_refused', 'connection_failed', 'connection_reset',
   'stream_closed', 'tls_failed', 'quic_failed', 'certificate_invalid', 'protocol_error'])
 
 export function probeAvailability(row: Row): Availability {
+  if (row.probe === 'youtube-cdn' && row.status === 'http_response' && !row.tlsVerified) return 'unconfirmed'
   if (row.status === 'ok') return 'available'
   if (row.status === 'dns_response') {
     if (row.dnsRcode) return 'unavailable'
@@ -114,19 +115,26 @@ export function compareAggregates(current?: AggregateEvidence, earlier: readonly
   return compareEarlier(current, earlier, compareAggregatePair)
 }
 
+export function sameProbeDestination(a: Row, b: Row): boolean {
+  return a.probe !== 'youtube-cdn' || !!a.cdnRef && a.cdnRef === b.cdnRef && a.cdnSource === b.cdnSource
+}
+
 export function compareGroupRuns(current?: Report, earlier: readonly Report[] = []) {
   return compareEarlier(current, earlier, (report, prior) => {
     const scope = reportContext(report, prior)
     if (scope === 'different') return
-    const changes = report.results.filter((row, index) => probeAvailability(row) !== probeAvailability(prior.results[index])).length
+    if (!report.results.some((row, index) => sameProbeDestination(row, prior.results[index]))) return
+    const changes = report.results.filter((row, index) => sameProbeDestination(row, prior.results[index]) &&
+      probeAvailability(row) !== probeAvailability(prior.results[index])).length
     return { changes, unobservedPath: scope === 'configured' }
   })
 }
 
-export const stageKeys = ['dns', 'route', 'icmp', 'tcp', 'udp', 'stun', 'tls', 'quic', 'certificate', 'http', 'transfer'] as const
+export const stageKeys = ['discovery', 'dns', 'route', 'icmp', 'tcp', 'udp', 'stun', 'tls', 'quic', 'certificate', 'http', 'transfer'] as const
 export type Stage = typeof stageKeys[number]
 
 function stageFact(row: Row, stage: Stage): Availability | undefined {
+  if (stage === 'discovery' && row.cdnRef) return 'available'
   if (stage === 'dns' && row.stage !== 'dns' && row.dnsContext && row.answerCount) return 'available'
   if (stage === 'route' && row.socket?.routeSelectionOnly && row.socket.egress) return 'available'
   if (stage === 'certificate' && row.tlsVerified) return 'available'
@@ -168,12 +176,13 @@ export function addressResults(rows: readonly Row[]) {
   }).sort((a, b) => Number(!a.address) - Number(!b.address))
 }
 
-export const protocolKeys = ['dns', 'tcp', 'tls', 'http', 'chrome', 'quic', 'transfer', 'stun', 'icmp'] as const
+export const protocolKeys = ['dns', 'tcp', 'tls', 'http', 'chrome', 'quic', 'transfer', 'youtube', 'stun', 'icmp'] as const
 type Protocol = typeof protocolKeys[number]
 
 function protocolOf(probe: string): Protocol | undefined {
   if (dns.has(probe)) return 'dns'
   if (tls.has(probe)) return 'tls'
+  if (probe === 'youtube-cdn') return 'youtube'
   if (transfer.has(probe)) return 'transfer'
   if (probe === 'quic' || probe === 'http3') return 'quic'
   if (probe === 'https-chrome') return 'chrome'

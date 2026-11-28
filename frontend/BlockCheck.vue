@@ -280,7 +280,7 @@
               <v-text-field v-model="target.name" :label="t('blockcheck.name')" maxlength="96" density="compact" />
               <v-text-field v-model="target.host" :label="t('blockcheck.targetHost')" maxlength="253" density="compact" spellcheck="false" />
               <v-text-field v-model="target.role" :label="t('blockcheck.role')" maxlength="128" density="compact" />
-              <v-select v-model="target.probes" :items="(catalog?.probes ?? []).map(value => ({ value, title: probeLabel(value) }))"
+              <v-select v-model="target.probes" :items="targetProbeOptions(target)"
                 :label="t('blockcheck.probes')" multiple density="compact" />
               <v-select v-if="target.probes.includes('stun')" v-model="target.port" :items="[3478, 19302]" :label="t('blockcheck.port')" density="compact" />
             </div>
@@ -507,9 +507,16 @@ function reportDuration(report: Report) {
   return Number.isFinite(elapsed) && elapsed >= 0 ? duration(elapsed) : undefined
 }
 const probeLabel = (probe: string) => te('blockcheck.probe.' + probe) ? t('blockcheck.probe.' + probe) : probe.toUpperCase()
+function targetProbeOptions(target: Target) {
+  return (catalog.value?.probes ?? []).filter(probe => probe !== 'youtube-cdn' ||
+    target.host.trim().toLowerCase() === 'redirector.googlevideo.com' || target.probes.includes(probe))
+    .map(value => ({ value, title: probeLabel(value) }))
+}
 function rowFacts(row: Row, includeAddress = true) {
   const dnsInterface = baselineInterface(row.dnsSocket), targetInterface = baselineInterface(row.socket)
-  return [row.stage && t(`blockcheck.stage.${row.stage}`), row.reason && reason(row.reason), dnsContextTitle(row.dnsContext), row.dnsTransport,
+  return [row.stage && t(`blockcheck.stage.${row.stage}`), row.reason && reason(row.reason),
+    row.cdnHost && t('blockcheck.cdnHost', { host: row.cdnHost }), row.cdnSource && t(`blockcheck.cdnSource.${row.cdnSource}`),
+    dnsContextTitle(row.dnsContext), row.dnsTransport,
     row.dnsConfiguredTransport && t('blockcheck.configuredTransport', { transport: row.dnsConfiguredTransport }),
     dnsInterface && t('blockcheck.hostDNSInterface', { interface: dnsInterface }),
     includeAddress && row.attemptedAddress && t('blockcheck.attemptedAddress', { address: row.attemptedAddress }),

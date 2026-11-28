@@ -10,8 +10,8 @@ const (
 func (d Depth) valid() bool { return d == "" || d == Quick || d == Deep }
 
 // Deep adds applicable on-wire probes to the selected cells, not to the
-// saved catalog. Neither mode changes the admitted destination or path.
-func deepCells(cells []Cell) []Cell {
+// saved catalog. Service-specific probes independently admit every endpoint.
+func deepCells(cells []Cell, targets []Target) []Cell {
 	seen := make(map[Cell]bool, len(cells))
 	for _, cell := range cells {
 		seen[cell] = true
@@ -25,6 +25,9 @@ func deepCells(cells []Cell) []Cell {
 			extra = []Probe{TLS12, TLS13}
 		case HTTPS:
 			extra = []Probe{TLS12, TLS13, HTTPSChrome, HTTPSData}
+			if targets[cell.Target].Host == youtubeMediaTarget {
+				extra = append(extra, YouTubeCDN)
+			}
 		case HTTPSChrome:
 			extra = []Probe{TLS13}
 		case HTTP:
@@ -44,6 +47,7 @@ func deepCells(cells []Cell) []Cell {
 type Stage string
 
 const (
+	StageDiscovery   Stage = "discovery"
 	StageDNS         Stage = "dns"
 	StageRoute       Stage = "route"
 	StageTCP         Stage = "tcp"
