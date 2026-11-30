@@ -90,7 +90,7 @@ export default { blockcheck: {
     youtube_cdn_non_media_response: 'The transfer endpoint returned a web page instead of a data sample.',
     stun_request_unavailable: 'The probe could not build a STUN request.', stun_invalid_response: 'The STUN reply was not valid for this request.',
     stun_binding_error: 'The STUN server replied with a Binding error.',
-    panel_ingress_not_qualified: 'No active HTTP or mixed ingress accepts a local anonymous connection without TLS or an ingress detour.',
+    panel_ingress_not_qualified: 'No active HTTP, mixed, or SOCKS ingress accepts a local anonymous connection without TLS or an inbound detour.',
     panel_dispatch_not_observed: 'The ingress accepted the tunnel but Core dispatch to the target was not observed.',
     panel_final_address_unverified: 'The route did not resolve this hostname to exactly one policy-checked address before dispatch.',
     panel_final_egress_unverified: 'The route selected an outbound that cannot yet verify the final destination for this probe.',

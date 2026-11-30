@@ -92,7 +92,7 @@ export default { blockcheck: {
     stun_binding_error: 'Сервер STUN ответил ошибкой Binding.',
     blockcheck_history_unavailable: 'Сохранённая история BlockCheck недоступна на этом хосте.',
     blockcheck_history_not_saved: 'Результаты доступны на странице, но сохранить этот запуск не удалось.',
-    panel_ingress_not_qualified: 'Нет активного входящего HTTP или mixed для локального подключения без учётной записи, TLS и перенаправления на другой входящий.',
+    panel_ingress_not_qualified: 'Нет активного входящего HTTP, mixed или SOCKS для локального подключения без учётных данных, TLS и перенаправления на другой входящий.',
     panel_dispatch_not_observed: 'Входящий принял туннель, но Core не подтвердил отправку к цели.',
     panel_final_address_unverified: 'До отправки Core не подтвердил ровно один проверенный адрес для этого имени.',
     panel_final_egress_unverified: 'Для выбранного маршрутом исходящего пока нельзя подтвердить конечный адрес этой пробы.',
