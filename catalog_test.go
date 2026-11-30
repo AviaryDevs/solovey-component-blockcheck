@@ -15,10 +15,10 @@ func TestTemplateCatalogAndManifest(t *testing.T) {
 		t.Fatalf("unexpected manifest: %+v", m)
 	}
 	c, err := DecodeCatalog(nil)
-	if err != nil || c.Validate() != nil || len(c.Groups) != 16 {
+	if err != nil || c.Validate() != nil || len(c.Groups) != 17 {
 		t.Fatalf("invalid frozen defaults: %+v %v", c, err)
 	}
-	for _, id := range []string{"youtube", "discord", "stun-controls", "icmp-controls"} {
+	for _, id := range []string{"youtube", "discord", "stun-controls", "telegram-datacenters", "icmp-controls"} {
 		g, ok := c.Group(id)
 		if !ok || g.Origin == nil || g.Origin.Template != id || g.Origin.Commit != ReferenceCommit {
 			t.Fatalf("missing source origin for %q", id)
@@ -55,6 +55,36 @@ func TestTemplateCatalogAndManifest(t *testing.T) {
 	if _, err := selected.Apply(CatalogChange{Action: "delete", ID: selected.Groups[0].ID, ExpectedRevision: c.Revision()}); !errors.Is(err, ErrInvalidCatalog) {
 		t.Fatalf("ran a catalog mutation with an incomplete selection: %v", err)
 	}
+}
+
+func TestRestoreTelegramDataCentersDoesNotReplaceSavedTelegram(t *testing.T) {
+	old := []byte(`{"schema":"solovey.blockcheck.groups/v1","groups":[{"id":"telegram","name":"My Telegram Web","targets":[{"name":"Web","host":"web.telegram.org","probes":["https"]}]}]}`)
+	saved, err := DecodeCatalog(old)
+	if err != nil || len(saved.Groups) != 1 {
+		t.Fatal("existing catalog was not preserved", err)
+	}
+	const id = "telegram-datacenters"
+	restored, err := saved.Apply(CatalogChange{Action: "restore", ID: id, ExpectedRevision: saved.Revision()})
+	if err != nil || len(restored.Groups) != 2 || restored.Groups[0].Revision() != saved.Groups[0].Revision() {
+		t.Fatal("restore replaced the configured Telegram Web group", err)
+	}
+	if group, ok := restored.Group(id); !ok || !group.Disabled || group.Origin == nil || group.Origin.Commit != ReferenceCommit {
+		t.Fatalf("expected an opt-in control group with source provenance: %+v", group)
+	}
+	planAll := func(catalog Catalog, groups, probes int) {
+		t.Helper()
+		req := SuiteRequest{RunRequest: RunRequest{CatalogRevision: catalog.Revision(), Family: IPv4, Path: PathSelection{Mode: Outbound, Ref: "fixture"}}, All: true}
+		_, progress, _, err := prepareSuite(catalog, req)
+		if err != nil || progress.TotalGroups != groups || progress.TotalProbes != probes {
+			t.Fatalf("wrong Check All plan: %+v %v", progress, err)
+		}
+	}
+	planAll(restored, 1, 1)
+	enabled, err := restored.Apply(CatalogChange{Action: "toggle", ID: id, ExpectedRevision: restored.Revision()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	planAll(enabled, 2, 6)
 }
 
 func TestCatalogMutationsPreserveIdentityAndRevision(t *testing.T) {

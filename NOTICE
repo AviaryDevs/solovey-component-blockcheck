@@ -6,6 +6,7 @@ defaults.json adapts service names and endpoint data from ZapretGUI commit
 22.0.0.0 (4934082a4069e2e66e35668cf6a03cf4c8de16d2) is unchanged. The following
 notice covers that data and the YouTube endpoint and cluster mapping data
 adapted from src/blockcheck/googlevideo_discovery.py in the same reference.
+The Telegram TCP control endpoints come from src/diagnostics/telegram_check.py.
 No upstream executable or separately licensed transfer-test data is included.
 
 MIT License

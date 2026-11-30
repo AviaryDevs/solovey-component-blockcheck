@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -58,6 +59,54 @@ func runFixture(t *testing.T, c *Component, cat Catalog, req RunRequest, path Pa
 		t.Fatal(err)
 	}
 	return result
+}
+
+func TestTelegramDataCenterControlsObserveOnlyTCP(t *testing.T) {
+	c, _, req, path := fixture(t, Outbound, TCP)
+	catalog, err := DecodeCatalog(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.GroupID, req.CatalogRevision = "telegram-datacenters", catalog.Revision()
+	addresses := []netip.Addr{
+		netip.MustParseAddr("149.154.175.53"), netip.MustParseAddr("149.154.167.51"),
+		netip.MustParseAddr("149.154.175.100"), netip.MustParseAddr("149.154.167.91"), netip.MustParseAddr("91.108.56.130"),
+	}
+	permit := func(ip netip.Addr) bool { return slices.Contains(addresses, ip) }
+	path.Resolve = func(context.Context, string, Family, Probe) (Resolution, error) {
+		t.Error("literal TCP controls must not use DNS")
+		return Resolution{}, errors.New("unexpected resolver")
+	}
+	attempts := make([]atomic.Int32, len(addresses))
+	path.DialTCP = func(_ context.Context, destination netip.AddrPort) (net.Conn, SocketEvidence, error) {
+		i := slices.Index(addresses, destination.Addr())
+		if i < 0 || destination.Port() != 443 {
+			t.Errorf("unexpected admitted endpoint: %s", destination)
+			return nil, SocketEvidence{}, errors.New("unexpected endpoint")
+		}
+		attempts[i].Add(1)
+		if i == 1 {
+			return nil, SocketEvidence{}, errors.New("controlled TCP dial failure")
+		}
+		// The fixture never opens a real connection to the reference address.
+		client, peer := net.Pipe()
+		_ = peer.Close()
+		return client, SocketEvidence{ProxyAccepted: i == 2}, nil
+	}
+	report, err := c.Run(t.Context(), hostref.Local(), catalog, req, fixtureProvider(path), permit)
+	if err != nil || len(report.Results) != len(addresses) {
+		t.Fatalf("expected one observation for each reference endpoint: %+v %v", report.Results, err)
+	}
+	wantStatus := []Code{OK, DialFailed, Unobservable, OK, OK}
+	for i, row := range report.Results {
+		if row.Probe != TCP || row.Stage != StageTCP || row.AddressFamily != IPv4 || row.AttemptedAddress != addresses[i].String() ||
+			row.Status != wantStatus[i] || attempts[i].Load() != 1 {
+			t.Errorf("wrong endpoint observation for %s: %+v (attempts %d)", addresses[i], row, attempts[i].Load())
+		}
+	}
+	if proxy := report.Results[2]; proxy.Proof != nil || proxy.Reason != "proxy_connect_not_endpoint_proof" {
+		t.Fatalf("proxy acknowledgement was treated as reachability: %+v", proxy)
+	}
 }
 
 func TestProbeDoesNotDialOnPrivateAnswerEvenInOtherFamily(t *testing.T) {

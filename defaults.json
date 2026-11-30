@@ -45,6 +45,13 @@
     {"name":"Telegram STUN","host":"stun.telegram.org","role":"telegram","port":3478,"probes":["stun"]},
     {"name":"Telegram VoIP STUN","host":"stun.voip.telegram.org","role":"telegram","port":3478,"probes":["stun"]}
   ]},
+  {"id":"telegram-datacenters","name":"Telegram data centers","description":"TCP port 443 on five reference IPv4 endpoints. Not a Telegram login, MTProto, or voice-call test.","disabled":true,"targets":[
+    {"name":"Telegram DC1","host":"149.154.175.53","role":"data center TCP","probes":["tcp"]},
+    {"name":"Telegram DC2","host":"149.154.167.51","role":"data center TCP","probes":["tcp"]},
+    {"name":"Telegram DC3","host":"149.154.175.100","role":"data center TCP","probes":["tcp"]},
+    {"name":"Telegram DC4","host":"149.154.167.91","role":"data center TCP","probes":["tcp"]},
+    {"name":"Telegram DC5","host":"91.108.56.130","role":"data center TCP","probes":["tcp"]}
+  ]},
   {"id":"icmp-controls","name":"ICMP controls","description":"Endpoint data only unless the selected path supplies a qualified ICMP capability.","targets":[
     {"name":"CF DNS","host":"1.1.1.1","role":"ICMP control","probes":["icmp"]},
     {"name":"Google DNS","host":"8.8.8.8","role":"ICMP control","probes":["icmp"]}
