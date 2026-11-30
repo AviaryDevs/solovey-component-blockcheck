@@ -4,7 +4,7 @@ Optional, disabled-by-default, manual connectivity diagnostics. The host supplie
 the runtime path and enforces destination policy. BlockCheck does not select a
 route, change network configuration, or create a listener or background worker.
 
-The catalog adapts 12 quick-service groups and four control groups from pinned
+The catalog adapts 12 quick-service groups and five control groups from pinned
 ZapretGUI data. See `SOURCE_PROVENANCE.json` and `NOTICE`. A default is copied to
 the user catalog on the first write; later defaults never overwrite saved groups.
 Editing and importing definitions do not run probes. Definitions accept only a
@@ -60,6 +60,12 @@ On the same kind of connected UDP path, `stun` sends a bounded Binding request
 to the configured endpoint on UDP 3478 or 19302. A matching valid response
 proves only that the endpoint answered this request, not that calls work. It
 does not follow alternate servers or retain the reflected client address.
+The separate Telegram data-center control uses the frozen five IPv4 endpoints
+on TCP port 443, independently of Telegram Web and STUN. It is excluded from
+Check All by default; run the group separately or include it in Check All.
+An existing saved catalog can add it through Restore defaults without replacing
+its Telegram Web group. A proxy acknowledgement is not endpoint evidence, and
+these controls do not measure MTProto, login, or call availability.
 For `icmp`, the selected Host adapter must supply an explicit Echo capability.
 The Linux ordinary-Host adapter can use an unprivileged datagram Echo socket
 when permitted by the kernel. No raw socket or substitute path is used. A

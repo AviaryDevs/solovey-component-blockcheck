@@ -8,7 +8,7 @@
     "commit": "47a1b0d7c4acb0426bdaf0c2f03a40df458a7e91",
     "previousReference": {"tag": "22.0.0.0", "commit": "4934082a4069e2e66e35668cf6a03cf4c8de16d2"},
     "license": "MIT",
-    "paths": ["src/blockcheck/quick_services.py", "src/blockcheck/data_lists.py", "src/blockcheck/ui/quick_service_cards.py", "src/blockcheck/page_run_workflow.py"]
+    "paths": ["src/blockcheck/quick_services.py", "src/blockcheck/data_lists.py", "src/blockcheck/ui/quick_service_cards.py", "src/blockcheck/page_run_workflow.py", "src/diagnostics/telegram_check.py"]
   },
   "diagnosticReference": {
     "commit": "47a1b0d7c4acb0426bdaf0c2f03a40df458a7e91",

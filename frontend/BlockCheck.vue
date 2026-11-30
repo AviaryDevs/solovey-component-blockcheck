@@ -425,7 +425,8 @@ const availabilityIcon: Record<Availability, string> = { available: 'lucide:chec
 const groupIcons: Record<string, string> = { youtube: 'lucide:play', discord: 'lucide:message-square', telegram: 'lucide:send',
   instagram: 'lucide:eye', facebook: 'lucide:users', x: 'lucide:message-square', whatsapp: 'lucide:message-square', spotify: 'lucide:activity',
   chatgpt: 'lucide:message-square', rutracker: 'lucide:download', twitch: 'lucide:play', linkedin: 'lucide:users',
-  'web-controls': 'lucide:shield-check', 'dns-extras': 'lucide:network', 'stun-controls': 'lucide:activity', 'icmp-controls': 'lucide:gauge' }
+  'web-controls': 'lucide:shield-check', 'dns-extras': 'lucide:network', 'stun-controls': 'lucide:activity',
+  'telegram-datacenters': 'lucide:server', 'icmp-controls': 'lucide:gauge' }
 const groupIcon = (row: Group) => groupIcons[row.origin?.template ?? ''] ?? 'lucide:globe'
 const groupNames = computed(() => new Map(catalog.value?.groups.map(row => [row.id, row.name])))
 const serviceCards = computed(() => new Map((catalog.value?.groups ?? []).flatMap(row => {
