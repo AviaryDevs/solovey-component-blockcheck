@@ -102,9 +102,29 @@ export async function openTransfer(file: File): Promise<Transfer> {
   return data
 }
 
-export function redacted(report: Report): Report {
-  const { mode } = report.path
-  const evidence = report.pathEvidence
-  return { ...report, path: { mode }, pathEvidence: evidence && { host: evidence.host, scope: evidence.scope, generation: evidence.generation },
-    results: report.results.map(row => ({ ...row, socket: undefined, dnsSocket: undefined, attemptedAddress: undefined, cdnHost: undefined })) }
+function shareableFinding({ code, confidence, alternatives }: Finding) {
+  return { code, confidence, alternatives }
+}
+
+export function redacted(report: Report) {
+  const duration = report.finishedAt ? Date.parse(report.finishedAt) - Date.parse(report.startedAt) : NaN
+  // Keep diagnostic facts only. Live reports also carry owner references and
+  // evidence that is useful in the panel but must not travel with a shared copy.
+  return {
+    job: { phase: report.job.phase },
+    path: { mode: report.path.mode },
+    pathEvidence: report.pathEvidence && { scope: report.pathEvidence.scope },
+    family: report.family,
+    durationMs: Number.isFinite(duration) && duration >= 0 ? duration : undefined,
+    results: report.results.map(row => ({
+      target: row.target, probe: row.probe, status: row.status, stage: row.stage, reason: row.reason,
+      interpretation: row.interpretation && shareableFinding(row.interpretation), elapsedMs: row.elapsedMs,
+      addressFamily: row.addressFamily, dnsTransport: row.dnsTransport, dnsConfiguredTransport: row.dnsConfiguredTransport,
+      dnsRcode: row.dnsRcode, answerCount: row.answerCount, tlsVerified: row.tlsVerified, tlsVersion: row.tlsVersion,
+      tlsProfile: row.tlsProfile, httpStatus: row.httpStatus, httpProtocol: row.httpProtocol,
+      httpResponseStartMs: row.httpResponseStartMs, bodyBytes: row.bodyBytes, bodyReadMs: row.bodyReadMs,
+      bodyMaxGapMs: row.bodyMaxGapMs, bodyExpected: row.bodyExpected, cdnSource: row.cdnSource,
+    })),
+    findings: report.findings?.map(finding => ({ target: finding.target, probes: finding.probes, ...shareableFinding(finding) })),
+  }
 }
