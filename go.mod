@@ -1,9 +1,8 @@
-module github.com/MalenkiySolovey/solovey-component-blockcheck
+module github.com/AviaryDevs/solovey-component-blockcheck
 
 go 1.26.10
 
 require (
-	github.com/MalenkiySolovey/solovey-host v0.12.4
 	github.com/metacubex/utls v1.8.7
 	github.com/pion/stun/v3 v3.1.5
 	github.com/sagernet/quic-go v0.61.0-sing-box-mod.7
@@ -11,6 +10,7 @@ require (
 )
 
 require (
+	github.com/AviaryDevs/solovey-host v0.12.10
 	github.com/andybalholm/brotli v1.0.6 // indirect
 	github.com/klauspost/compress v1.17.9 // indirect
 	github.com/pion/dtls/v3 v3.1.4 // indirect

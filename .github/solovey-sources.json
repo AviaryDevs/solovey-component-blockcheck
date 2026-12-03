@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "references": {
+    "component-blockcheck.module": "github.com/AviaryDevs/solovey-component-blockcheck",
+    "host.module": "github.com/AviaryDevs/solovey-host"
+  },
+  "registryProjectionSHA256": "fc523a497dedcef3802d63c10a982871fd110079d7fc00bfd89d12d985372f1c"
+}

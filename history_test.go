@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/MalenkiySolovey/solovey-host/operationref"
+	"github.com/AviaryDevs/solovey-host/operationref"
 )
 
 func TestHistoryCaptureIsBoundedAndDoesNotMutateLiveEvidence(t *testing.T) {

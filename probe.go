@@ -16,7 +16,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/MalenkiySolovey/solovey-host/operationref"
+	"github.com/AviaryDevs/solovey-host/operationref"
 )
 
 const maxHeaderBytes = 16 << 10
