@@ -14,10 +14,10 @@ import (
 	"testing"
 	"time"
 
-	hostports "github.com/MalenkiySolovey/solovey-host/componenthost"
-	"github.com/MalenkiySolovey/solovey-host/componenthost/health"
-	"github.com/MalenkiySolovey/solovey-host/hostref"
-	"github.com/MalenkiySolovey/solovey-host/operationref"
+	hostports "github.com/AviaryDevs/solovey-host/componenthost"
+	"github.com/AviaryDevs/solovey-host/componenthost/health"
+	"github.com/AviaryDevs/solovey-host/hostref"
+	"github.com/AviaryDevs/solovey-host/operationref"
 )
 
 var fixtureAddr = netip.MustParseAddr("192.0.2.10")

@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/MalenkiySolovey/solovey-host/componenthost/health"
+	"github.com/AviaryDevs/solovey-host/componenthost/health"
 )
 
 const (

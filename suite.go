@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/MalenkiySolovey/solovey-host/hostref"
-	"github.com/MalenkiySolovey/solovey-host/operationref"
+	"github.com/AviaryDevs/solovey-host/hostref"
+	"github.com/AviaryDevs/solovey-host/operationref"
 )
 
 const (

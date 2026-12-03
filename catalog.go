@@ -15,7 +15,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/MalenkiySolovey/solovey-host/componenthost/health"
+	"github.com/AviaryDevs/solovey-host/componenthost/health"
 )
 
 type Probe string

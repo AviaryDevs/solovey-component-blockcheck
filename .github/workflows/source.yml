@@ -23,5 +23,8 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - run: node scripts/check-source.mjs
+      - run: go mod tidy -diff
+      - run: go mod verify
       - run: go test -race -count=1 ./...
       - run: go vet ./...

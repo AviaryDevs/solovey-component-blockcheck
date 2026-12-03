@@ -2,7 +2,7 @@
   "schema": "solovey.component.source-provenance/v1",
   "component": "blockcheck",
   "policy": "Only pinned ZapretGUI target data and applicable service-oriented diagnostics are adapted. No Windows executable, branding assets or separately licensed transfer-test data are used.",
-  "sourceOwners": ["github.com/MalenkiySolovey/solovey-component-blockcheck"],
+  "sourceOwners": ["github.com/AviaryDevs/solovey-component-blockcheck"],
   "defaults": {
     "repository": "https://ywumezrlvv.zapret.moe/zapretdiscordyoutube/zapretgui",
     "commit": "47a1b0d7c4acb0426bdaf0c2f03a40df458a7e91",
