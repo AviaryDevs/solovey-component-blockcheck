@@ -30,3 +30,8 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+Catalog and history persistence and their regression tests were adapted from
+https://github.com/AviaryDevs/solovey-ui/tree/b528a58fa1cc0b2dc7e011dde0d50ca11479e3b1/components/blockcheck
+The scoped ancestry retains original authorship and Original-Commit trailers.
+Relocation 7e601a461118b89b5942237f26e9f5111f353644 preserves the original blobs.

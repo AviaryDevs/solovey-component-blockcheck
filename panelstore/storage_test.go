@@ -1,13 +1,9 @@
-//go:build !minimal
-
-package blockcheck
+package panelstore
 
 import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,12 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AviaryDevs/solovey-backend/settings/store"
-	"github.com/AviaryDevs/solovey-backend/storage/durableowner"
-	"github.com/AviaryDevs/solovey-backend/storage/model"
 	feature "github.com/AviaryDevs/solovey-component-blockcheck"
-	"github.com/AviaryDevs/solovey-ui/componenthost"
-	"github.com/gin-gonic/gin"
 	sqlite3 "github.com/mattn/go-sqlite3"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -37,7 +28,7 @@ func openCatalogTestDB(t *testing.T) *gorm.DB {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = sqlDB.Close() })
-	if err := db.AutoMigrate(&model.Setting{}); err != nil {
+	if err := db.AutoMigrate(&testSetting{}); err != nil {
 		t.Fatal(err)
 	}
 	return db
@@ -59,7 +50,7 @@ func TestBlockCheckReservesSQLiteWriterBeforeReading(t *testing.T) {
 		t.Fatal(err)
 	}
 	const probe = "UPDATE settings SET value = value WHERE 0"
-	err = writeStoredBlockCheck(ctx, db, errStorage, func(*gorm.DB) error {
+	err = testStore.writeStoredBlockCheck(ctx, db, errStorage, func(*gorm.DB) error {
 		_, err := competitor.ExecContext(ctx, probe)
 		var driver sqlite3.Error
 		if !errors.As(err, &driver) || driver.Code != sqlite3.ErrBusy {
@@ -76,32 +67,24 @@ func TestBlockCheckReservesSQLiteWriterBeforeReading(t *testing.T) {
 }
 
 func TestBlockCheckDurableCatalogRevision(t *testing.T) {
-	manifest, registered := durableowner.Lookup(feature.ID)
-	if !registered || !slices.Equal(manifest.Database.Tables, []string{feature.CatalogGroupTable, feature.HistoryGroupTable, feature.HistoryRunTable}) ||
-		!slices.Equal(manifest.Database.Settings, []string{feature.CatalogRevisionSettingKey, feature.CatalogSettingKey, feature.HistorySettingKey}) ||
-		manifest.Database.SchemaVersion != "3" || manifest.Database.MigrationVersion != "3" ||
-		manifest.Database.CompatibilityRange.MinimumSchema != "1" || manifest.Database.CompatibilityRange.MaximumSchema != "3" ||
-		manifest.DefaultEnabled {
-		t.Fatalf("incorrect ComponentHost registration: %+v", manifest)
-	}
 	db := openCatalogTestDB(t)
-	if err := migrateStorage(t.Context(), db); err != nil {
+	if err := testStore.Migrate(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
 	ctx := t.Context()
-	current, err := readCatalog(ctx, db)
+	current, err := testStore.ReadCatalog(ctx, db)
 	if err != nil {
 		t.Fatal(err)
 	}
 	request := feature.CatalogChange{Action: "delete", ID: "youtube", ExpectedRevision: current.Revision()}
-	next, err := changeCatalog(ctx, db, request)
+	next, err := testStore.ChangeCatalog(ctx, db, request)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := changeCatalog(ctx, db, request); !errors.Is(err, feature.ErrStaleCatalog) {
+	if _, err := testStore.ChangeCatalog(ctx, db, request); !errors.Is(err, feature.ErrStaleCatalog) {
 		t.Fatalf("stale transaction was not rejected: %v", err)
 	}
-	observed, err := readCatalog(ctx, db)
+	observed, err := testStore.ReadCatalog(ctx, db)
 	if err != nil || observed.Revision() != next.Revision() || len(observed.Groups) != len(current.Groups)-1 {
 		t.Fatalf("durable read did not match commit: %v", err)
 	}
@@ -125,22 +108,22 @@ func TestBlockCheckMigratesLegacyCatalogWithoutReseeding(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := store.UpsertValue(db, feature.CatalogSettingKey, string(data)); err != nil {
+			if err := testStore.settings.Write(db, feature.CatalogSettingKey, string(data)); err != nil {
 				t.Fatal(err)
 			}
 			for range 2 {
-				if err := migrateStorage(t.Context(), db); err != nil {
+				if err := testStore.Migrate(t.Context(), db); err != nil {
 					t.Fatal(err)
 				}
 			}
-			got, err := readCatalog(t.Context(), db)
+			got, err := testStore.ReadCatalog(t.Context(), db)
 			if err != nil || got.Revision() != legacy.Revision() {
 				t.Fatalf("legacy groups, order, or revision lost: %s != %s; %v", got.Revision(), legacy.Revision(), err)
 			}
-			if value, err := catalogSetting(db, feature.CatalogSettingKey); value != "" || err != nil {
+			if value, err := testStore.catalogSetting(db, feature.CatalogSettingKey); value != "" || err != nil {
 				t.Fatalf("legacy row was not retired: present=%t err=%v", value != "", err)
 			}
-			selection, err := readRunCatalog(t.Context(), db, legacy.Revision(), "", true)
+			selection, err := testStore.ReadRunCatalog(t.Context(), db, legacy.Revision(), "", true)
 			if err != nil || len(selection.Groups) != len(groups)/2 || selection.Revision() != legacy.Revision() {
 				t.Fatalf("enabled selection lost its catalog revision: %+v %v", selection, err)
 			}
@@ -151,24 +134,24 @@ func TestBlockCheckMigratesLegacyCatalogWithoutReseeding(t *testing.T) {
 func TestBlockCheckRunReadsOnlySelectedGroups(t *testing.T) {
 	db := openCatalogTestDB(t)
 	ctx := t.Context()
-	if err := migrateStorage(ctx, db); err != nil {
+	if err := testStore.Migrate(ctx, db); err != nil {
 		t.Fatal(err)
 	}
-	catalog, err := readCatalog(ctx, db)
+	catalog, err := testStore.ReadCatalog(ctx, db)
 	if err != nil {
 		t.Fatal(err)
 	}
-	changed, err := changeCatalog(ctx, db, feature.CatalogChange{Action: "toggle", ID: "discord", ExpectedRevision: catalog.Revision()})
+	changed, err := testStore.ChangeCatalog(ctx, db, feature.CatalogChange{Action: "toggle", ID: "discord", ExpectedRevision: catalog.Revision()})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Model(&catalogGroup{}).Where("id = ?", "discord").Update("payload", "malformed").Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := readCatalog(ctx, db); !errors.Is(err, feature.ErrInvalidCatalog) {
+	if _, err := testStore.ReadCatalog(ctx, db); !errors.Is(err, feature.ErrInvalidCatalog) {
 		t.Fatalf("editing ignored the damaged row: %v", err)
 	}
-	if only, err := readRunCatalog(ctx, db, changed.Revision(), "youtube", false); err != nil || len(only.Groups) != 1 || only.Groups[0].ID != "youtube" {
+	if only, err := testStore.ReadRunCatalog(ctx, db, changed.Revision(), "youtube", false); err != nil || len(only.Groups) != 1 || only.Groups[0].ID != "youtube" {
 		t.Fatalf("single-group check read unrelated data: %+v %v", only, err)
 	}
 	var wantIDs, gotIDs []string
@@ -177,7 +160,7 @@ func TestBlockCheckRunReadsOnlySelectedGroups(t *testing.T) {
 			wantIDs = append(wantIDs, group.ID)
 		}
 	}
-	enabled, err := readRunCatalog(ctx, db, changed.Revision(), "", true)
+	enabled, err := testStore.ReadRunCatalog(ctx, db, changed.Revision(), "", true)
 	if err != nil {
 		t.Fatalf("Check All could not read enabled groups: %v", err)
 	}
@@ -187,71 +170,14 @@ func TestBlockCheckRunReadsOnlySelectedGroups(t *testing.T) {
 	if !slices.Equal(gotIDs, wantIDs) {
 		t.Fatalf("Check All selected %v, want enabled groups %v", gotIDs, wantIDs)
 	}
-	if _, err := readRunCatalog(ctx, db, catalog.Revision(), "youtube", false); !errors.Is(err, feature.ErrStaleCatalog) {
+	if _, err := testStore.ReadRunCatalog(ctx, db, catalog.Revision(), "youtube", false); !errors.Is(err, feature.ErrStaleCatalog) {
 		t.Fatalf("run accepted stale revision: %v", err)
 	}
-	if err := db.Where("key = ?", feature.CatalogRevisionSettingKey).Delete(&model.Setting{}).Error; err != nil {
+	if err := db.Where("key = ?", feature.CatalogRevisionSettingKey).Delete(&testSetting{}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := readRunCatalog(ctx, db, catalog.Revision(), "youtube", false); !errors.Is(err, feature.ErrInvalidCatalog) {
+	if _, err := testStore.ReadRunCatalog(ctx, db, catalog.Revision(), "youtube", false); !errors.Is(err, feature.ErrInvalidCatalog) {
 		t.Fatalf("missing revision masqueraded as defaults: %v", err)
-	}
-}
-
-func largeCatalogGroup(index int) feature.Group {
-	group := feature.Group{Name: fmt.Sprintf("Imported service %02d", index), Disabled: true}
-	for i := range 100 {
-		group.Targets = append(group.Targets, feature.Target{
-			Name: fmt.Sprintf("Public test endpoint %03d", i), Host: fmt.Sprintf("endpoint-%03d.example", i),
-			Role: strings.Repeat("r", 96), Probes: []feature.Probe{feature.TCP},
-		})
-	}
-	return group
-}
-
-func TestBlockCheckAuthorizationAndBoundsPrecedeExecution(t *testing.T) {
-	for _, spec := range []struct {
-		method, path, scope string
-		limit               int
-	}{
-		{"GET", "/groups", "blockcheck.groups.read", 0}, {"POST", "/groups", "blockcheck.groups.write", feature.MaxGroupChangeBytes},
-		{"GET", "/options", "blockcheck.options.read", 0}, {"GET", "/history", "blockcheck.history.read", 0}, {"POST", "/run", "blockcheck.run", 8 << 10},
-		{"POST", "/run/stream", "blockcheck.run", feature.MaxSuiteRequestBytes}, {"POST", "/run/cancel", "blockcheck.run", 512},
-	} {
-		t.Run(spec.method+spec.path, func(t *testing.T) {
-			g := gin.New()
-			allow := false
-			registerRoutes(g.Group("/api"), componenthost.Ports{Auth: componenthost.AuthDeps{RequireScope: func(c *gin.Context, scope string, roles ...string) bool {
-				if scope != spec.scope || !slices.Equal(roles, []string{"admin"}) {
-					t.Fatalf("unbound authorization: %q %v", scope, roles)
-				}
-				if !allow {
-					c.AbortWithStatus(http.StatusForbidden)
-				}
-				return allow
-			}}, HTTP: componenthost.HTTPDeps{JSONObj: func(c *gin.Context, _ any, err error) {
-				if err == nil {
-					t.Fatal("invalid request could reach execution")
-				}
-				c.JSON(http.StatusBadRequest, gin.H{"msg": err.Error()})
-			}}}, nil, localProvider{})
-			req := func(body string) int {
-				w := httptest.NewRecorder()
-				g.ServeHTTP(w, httptest.NewRequest(spec.method, "/api/components/blockcheck"+spec.path, strings.NewReader(body)))
-				return w.Code
-			}
-			if status := req(`{"unexpected":true}`); status != http.StatusForbidden {
-				t.Fatalf("unauthorized request status %d", status)
-			}
-			if spec.method == http.MethodPost {
-				allow = true
-				for _, body := range []string{`{"unexpected":true}`, strings.Repeat(" ", spec.limit) + `{}`, `{} {}`} {
-					if status := req(body); status != http.StatusBadRequest {
-						t.Fatalf("invalid request status %d", status)
-					}
-				}
-			}
-		})
 	}
 }
 
@@ -276,14 +202,14 @@ func TestBlockCheckHistorySurvivesDatabaseReopenWithoutChangingCatalog(t *testin
 		}
 	}
 	db := open()
-	if err := db.AutoMigrate(&model.Setting{}); err != nil {
+	if err := db.AutoMigrate(&testSetting{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := migrateStorage(t.Context(), db); err != nil {
+	if err := testStore.Migrate(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
 	ctx, now := t.Context(), time.Now().UTC()
-	catalog, err := readCatalog(ctx, db)
+	catalog, err := testStore.ReadCatalog(ctx, db)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,7 +217,7 @@ func TestBlockCheckHistorySurvivesDatabaseReopenWithoutChangingCatalog(t *testin
 		// Equal finish times also exercise the ID tiebreaker in the cursor.
 		run := feature.HistoryRun{ID: fmt.Sprintf("test-run-%02d", i), StartedAt: now.Add(-time.Second), FinishedAt: now, Phase: "CANCELED",
 			All: i%2 == 0, GroupIDs: []string{"voice"}, Groups: []feature.HistoryGroup{largeHistoryGroup("voice", 64<<10)}}
-		if err := retainHistory(ctx, db, run); err != nil {
+		if err := testStore.RetainHistory(ctx, db, run); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -302,11 +228,11 @@ func TestBlockCheckHistorySurvivesDatabaseReopenWithoutChangingCatalog(t *testin
 	}
 	db = open()
 	defer closeDB(db)
-	got, err := readHistoryPage(ctx, db, now, historyFilter{groupID: "voice"})
+	got, err := testStore.ReadHistoryPage(ctx, db, now, HistoryFilter{GroupID: "voice"})
 	if err != nil || len(got.Runs) != 8 || got.Next == "" || got.Runs[0].ID != "test-run-11" || got.Runs[7].ID != "test-run-04" {
 		t.Fatalf("wrong first history page: count=%d next=%q err=%v", len(got.Runs), got.Next, err)
 	}
-	older, err := readHistoryPage(ctx, db, now, historyFilter{groupID: "voice", before: got.Next})
+	older, err := testStore.ReadHistoryPage(ctx, db, now, HistoryFilter{GroupID: "voice", Before: got.Next})
 	if err != nil || len(older.Runs) != 4 || older.Next != "" || older.Runs[0].ID != "test-run-03" ||
 		older.Runs[3].ID != "test-run-00" || older.Runs[3].Phase != "CANCELED" || len(older.Runs[3].Groups) != 1 {
 		t.Fatalf("wrong history continuation: count=%d next=%q err=%v", len(older.Runs), older.Next, err)
@@ -315,11 +241,11 @@ func TestBlockCheckHistorySurvivesDatabaseReopenWithoutChangingCatalog(t *testin
 	if row.AttemptedAddress != "" || row.Socket.Interface != "" || row.Socket.Egress != "fixture" {
 		t.Fatal("history lost redaction or comparison evidence")
 	}
-	all, err := readHistoryPage(ctx, db, now, historyFilter{all: true})
+	all, err := testStore.ReadHistoryPage(ctx, db, now, HistoryFilter{All: true})
 	if err != nil || len(all.Runs) != 6 || all.Runs[0].ID != "test-run-10" || all.Runs[5].ID != "test-run-00" {
 		t.Fatal("Check All page is not independent of single-group runs", err)
 	}
-	untouched, err := readCatalog(ctx, db)
+	untouched, err := testStore.ReadCatalog(ctx, db)
 	if err != nil || untouched.Revision() != catalog.Revision() {
 		t.Fatalf("history changed catalog: %v", err)
 	}
@@ -334,37 +260,37 @@ func largeHistoryGroup(id string, size int) feature.HistoryGroup {
 func TestBlockCheckLargeHistoryRunHasScopedDetailAndPrunesInterruptedRuns(t *testing.T) {
 	db := openCatalogTestDB(t)
 	ctx, now := t.Context(), time.Now().UTC()
-	if err := migrateStorage(ctx, db); err != nil {
+	if err := testStore.Migrate(ctx, db); err != nil {
 		t.Fatal(err)
 	}
-	if err := beginHistory(ctx, db, "interrupted", now); err != nil {
+	if err := testStore.BeginHistory(ctx, db, "interrupted", now); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeHistoryGroup(db, "interrupted", 0, largeHistoryGroup("discard", 32)); err != nil {
+	if err := WriteHistoryGroup(db, "interrupted", 0, largeHistoryGroup("discard", 32)); err != nil {
 		t.Fatal(err)
 	}
-	if err := beginHistory(ctx, db, "large", now); err != nil {
+	if err := testStore.BeginHistory(ctx, db, "large", now); err != nil {
 		t.Fatal(err)
 	}
 	ids := []string{"first", "second", "third"}
 	for i, id := range ids {
-		if err := writeHistoryGroup(db, "large", i, largeHistoryGroup(id, 800<<10)); err != nil {
+		if err := WriteHistoryGroup(db, "large", i, largeHistoryGroup(id, 800<<10)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	pending, err := readHistoryPage(ctx, db, now, historyFilter{})
+	pending, err := testStore.ReadHistoryPage(ctx, db, now, HistoryFilter{})
 	if err != nil || len(pending.Runs) != 0 {
 		t.Fatal("unfinished history became visible", err)
 	}
-	if err := retainHistory(ctx, db, feature.HistoryRun{ID: "large", All: true, Phase: "COMPLETED", GroupIDs: ids,
+	if err := testStore.RetainHistory(ctx, db, feature.HistoryRun{ID: "large", All: true, Phase: "COMPLETED", GroupIDs: ids,
 		StartedAt: now.Add(-time.Second), FinishedAt: now}); err != nil {
 		t.Fatal(err)
 	}
-	overview, err := readHistoryPage(ctx, db, now, historyFilter{all: true})
+	overview, err := testStore.ReadHistoryPage(ctx, db, now, HistoryFilter{All: true})
 	if err != nil || len(overview.Runs) != 1 || overview.Runs[0].Hidden != 1 || overview.Runs[0].Omitted != 0 {
 		t.Fatalf("oversize response was not identified as a view limit: %d %v", len(overview.Runs), err)
 	}
-	saved, err := readHistoryPage(ctx, db, now, historyFilter{groupID: "third"})
+	saved, err := testStore.ReadHistoryPage(ctx, db, now, HistoryFilter{GroupID: "third"})
 	if err != nil || len(saved.Runs) != 1 || len(saved.Runs[0].Groups) != 1 || saved.Runs[0].Hidden != 0 ||
 		len(saved.Runs[0].Groups[0].Report.Results[0].Reason) != 800<<10 {
 		t.Fatal("response bound lost saved group detail", err)
@@ -384,23 +310,23 @@ func TestBlockCheckMigratesLegacyHistoryWithoutChangingCatalog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.UpsertValue(db, feature.HistorySettingKey, string(payload)); err != nil {
+	if err := testStore.settings.Write(db, feature.HistorySettingKey, string(payload)); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
-		if err := migrateStorage(ctx, db); err != nil {
+		if err := testStore.Migrate(ctx, db); err != nil {
 			t.Fatal(err)
 		}
 	}
-	saved, err := readHistoryPage(ctx, db, now, historyFilter{groupID: "voice"})
+	saved, err := testStore.ReadHistoryPage(ctx, db, now, HistoryFilter{GroupID: "voice"})
 	if err != nil || len(saved.Runs) != 1 || saved.Runs[0].ID != "legacy-run" || saved.Runs[0].Phase != "CANCELED" ||
 		len(saved.Runs[0].Groups) != 1 || saved.Runs[0].Groups[0].Report.Results[0].AttemptedAddress != "" {
 		t.Fatal("legacy history migration lost or exposed results", err)
 	}
-	if legacy, err := catalogSetting(db, feature.HistorySettingKey); err != nil || legacy != "" {
+	if legacy, err := testStore.catalogSetting(db, feature.HistorySettingKey); err != nil || legacy != "" {
 		t.Fatal("legacy value remains after verified migration", err)
 	}
-	if err := dropCatalog(ctx, db); err != nil || db.Migrator().HasTable(&historyRunRow{}) || db.Migrator().HasTable(&historyGroupRow{}) {
+	if err := testStore.Drop(ctx, db); err != nil || db.Migrator().HasTable(&historyRunRow{}) || db.Migrator().HasTable(&historyGroupRow{}) {
 		t.Fatal("approved data drop did not remove history tables", err)
 	}
 }

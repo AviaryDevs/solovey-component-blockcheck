@@ -1,28 +1,23 @@
-//go:build !minimal
-
-package blockcheck
+package panelstore
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
-	"time"
-
-	"github.com/AviaryDevs/solovey-backend/settings/store"
-	"github.com/AviaryDevs/solovey-backend/storage/model"
 	feature "github.com/AviaryDevs/solovey-component-blockcheck"
 	"github.com/AviaryDevs/solovey-host/componenthost/durable"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+	"time"
 )
 
 var errStorage = errors.New("blockcheck_catalog_storage_unavailable")
 
 // Reserve the SQLite writer before reading a revision or migrating storage.
 // Another Panel writer could otherwise invalidate a deferred WAL snapshot.
-func writeStoredBlockCheck(ctx context.Context, db *gorm.DB, storageErr error, fn func(*gorm.DB) error) error {
+func (s Store) writeStoredBlockCheck(ctx context.Context, db *gorm.DB, storageErr error, fn func(*gorm.DB) error) error {
 	return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Exec("UPDATE settings SET value = value WHERE 0").Error; err != nil {
+		if err := s.settings.ReserveWrite(tx); err != nil {
 			return storageErr
 		}
 		return fn(tx)
@@ -38,13 +33,12 @@ type catalogGroup struct {
 
 func (catalogGroup) TableName() string { return feature.CatalogGroupTable }
 
-func catalogSetting(tx *gorm.DB, key string) (string, error) {
-	var row model.Setting
-	result := tx.Where("key = ?", key).Limit(1).Find(&row)
-	if result.Error != nil || result.RowsAffected != 0 && row.Value == "" {
+func (s Store) catalogSetting(tx *gorm.DB, key string) (string, error) {
+	value, present, err := s.settings.Read(tx, key)
+	if err != nil || present && value == "" {
 		return "", errStorage
 	}
-	return row.Value, nil
+	return value, nil
 }
 
 func catalogHasRows(tx *gorm.DB) (bool, error) {
@@ -56,9 +50,9 @@ func catalogHasRows(tx *gorm.DB) (bool, error) {
 	return len(ids) != 0, nil
 }
 
-func readDefaultCatalog(tx *gorm.DB) (feature.Catalog, error) {
+func (s Store) readDefaultCatalog(tx *gorm.DB) (feature.Catalog, error) {
 	// No revision means defaults only if neither storage format holds data.
-	legacy, err := catalogSetting(tx, feature.CatalogSettingKey)
+	legacy, err := s.catalogSetting(tx, feature.CatalogSettingKey)
 	if err != nil {
 		return feature.Catalog{}, err
 	}
@@ -96,13 +90,13 @@ func loadGroups(query *gorm.DB, full bool) ([]feature.Group, error) {
 	return groups, nil
 }
 
-func loadCatalog(tx *gorm.DB) (feature.Catalog, string, error) {
-	revision, err := catalogSetting(tx, feature.CatalogRevisionSettingKey)
+func (s Store) loadCatalog(tx *gorm.DB) (feature.Catalog, string, error) {
+	revision, err := s.catalogSetting(tx, feature.CatalogRevisionSettingKey)
 	if err != nil {
 		return feature.Catalog{}, "", err
 	}
 	if revision == "" {
-		catalog, err := readDefaultCatalog(tx)
+		catalog, err := s.readDefaultCatalog(tx)
 		return catalog, "", err
 	}
 	groups, err := loadGroups(tx, true)
@@ -116,30 +110,32 @@ func loadCatalog(tx *gorm.DB) (feature.Catalog, string, error) {
 	return catalog, revision, nil
 }
 
-func readCatalog(ctx context.Context, db *gorm.DB) (catalog feature.Catalog, err error) {
+// ReadCatalog returns the canonical catalog and validates its stored revision.
+func (s Store) ReadCatalog(ctx context.Context, db *gorm.DB) (catalog feature.Catalog, err error) {
 	if db == nil {
 		return catalog, errStorage
 	}
 	err = db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var err error
-		catalog, _, err = loadCatalog(tx)
+		catalog, _, err = s.loadCatalog(tx)
 		return err
 	})
 	return catalog, err
 }
 
-func readRunCatalog(ctx context.Context, db *gorm.DB, expected, id string, all bool) (catalog feature.Catalog, err error) {
+// ReadRunCatalog reads the selected groups at an expected catalog revision.
+func (s Store) ReadRunCatalog(ctx context.Context, db *gorm.DB, expected, id string, all bool) (catalog feature.Catalog, err error) {
 	if db == nil {
 		return catalog, errStorage
 	}
 	err = db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		revision, err := catalogSetting(tx, feature.CatalogRevisionSettingKey)
+		revision, err := s.catalogSetting(tx, feature.CatalogRevisionSettingKey)
 		if err != nil {
 			return err
 		}
 		groups := []feature.Group{}
 		if revision == "" {
-			defaults, err := readDefaultCatalog(tx)
+			defaults, err := s.readDefaultCatalog(tx)
 			if err != nil {
 				return err
 			}
@@ -170,12 +166,13 @@ func readRunCatalog(ctx context.Context, db *gorm.DB, expected, id string, all b
 	return catalog, err
 }
 
-func changeCatalog(ctx context.Context, db *gorm.DB, request feature.CatalogChange) (catalog feature.Catalog, err error) {
+// ChangeCatalog commits a catalog edit and its new revision together.
+func (s Store) ChangeCatalog(ctx context.Context, db *gorm.DB, request feature.CatalogChange) (catalog feature.Catalog, err error) {
 	if db == nil {
 		return catalog, errStorage
 	}
-	err = writeStoredBlockCheck(ctx, db, errStorage, func(tx *gorm.DB) error {
-		current, revision, err := loadCatalog(tx)
+	err = s.writeStoredBlockCheck(ctx, db, errStorage, func(tx *gorm.DB) error {
+		current, revision, err := s.loadCatalog(tx)
 		if err != nil {
 			return err
 		}
@@ -204,7 +201,7 @@ func changeCatalog(ctx context.Context, db *gorm.DB, request feature.CatalogChan
 				return errStorage
 			}
 		}
-		if err := store.UpsertValue(tx, feature.CatalogRevisionSettingKey, catalog.Revision()); err != nil {
+		if err := s.settings.Write(tx, feature.CatalogRevisionSettingKey, catalog.Revision()); err != nil {
 			return errStorage
 		}
 		return nil
@@ -224,28 +221,29 @@ func writeCatalogGroup(tx *gorm.DB, position int, group feature.Group) error {
 	return nil
 }
 
-func migrateStorage(ctx context.Context, db *gorm.DB) error {
-	return writeStoredBlockCheck(ctx, db, errStorage, func(tx *gorm.DB) error {
-		if err := migrateCatalogRows(tx); err != nil {
+// Migrate normalizes catalog and history data in one admitted write transaction.
+func (s Store) Migrate(ctx context.Context, db *gorm.DB) error {
+	return s.writeStoredBlockCheck(ctx, db, errStorage, func(tx *gorm.DB) error {
+		if err := s.migrateCatalogRows(tx); err != nil {
 			return err
 		}
-		return migrateHistory(tx, time.Now())
+		return s.migrateHistory(tx, time.Now())
 	})
 }
 
-func migrateCatalogRows(tx *gorm.DB) error {
+func (s Store) migrateCatalogRows(tx *gorm.DB) error {
 	if err := tx.AutoMigrate(&catalogGroup{}); err != nil {
 		return err
 	}
-	legacy, err := catalogSetting(tx, feature.CatalogSettingKey)
+	legacy, err := s.catalogSetting(tx, feature.CatalogSettingKey)
 	if err != nil {
 		return err
 	}
 	if legacy == "" {
-		_, _, err := loadCatalog(tx)
+		_, _, err := s.loadCatalog(tx)
 		return err
 	}
-	existing, err := catalogSetting(tx, feature.CatalogRevisionSettingKey)
+	existing, err := s.catalogSetting(tx, feature.CatalogRevisionSettingKey)
 	if err != nil {
 		return err
 	}
@@ -265,21 +263,23 @@ func migrateCatalogRows(tx *gorm.DB) error {
 			return err
 		}
 	}
-	if err := store.UpsertValue(tx, feature.CatalogRevisionSettingKey, catalog.Revision()); err != nil {
+	if err := s.settings.Write(tx, feature.CatalogRevisionSettingKey, catalog.Revision()); err != nil {
 		return err
 	}
-	return tx.Where("key = ?", feature.CatalogSettingKey).Delete(&model.Setting{}).Error
+	return s.settings.Delete(tx, feature.CatalogSettingKey)
 }
 
-func inspectCatalogDrop(context.Context, *gorm.DB, time.Time) durable.AuthorityStatus {
+// InspectDrop reports the catalog owner’s existing drop policy.
+func InspectDrop(context.Context, *gorm.DB, time.Time) durable.AuthorityStatus {
 	return durable.AuthorityStatus{State: "VERIFIED_SAFE"}
 }
 
-func dropCatalog(_ context.Context, db *gorm.DB) error {
+// Drop removes the feature tables and settings in the caller-authorized transaction.
+func (s Store) Drop(_ context.Context, db *gorm.DB) error {
 	return db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Migrator().DropTable(&historyGroupRow{}, &historyRunRow{}, &catalogGroup{}); err != nil {
 			return err
 		}
-		return tx.Where("key IN ?", []string{feature.CatalogSettingKey, feature.CatalogRevisionSettingKey, feature.HistorySettingKey}).Delete(&model.Setting{}).Error
+		return s.settings.Delete(tx, feature.CatalogSettingKey, feature.CatalogRevisionSettingKey, feature.HistorySettingKey)
 	})
 }

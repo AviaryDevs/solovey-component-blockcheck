@@ -1,6 +1,4 @@
-//go:build !minimal
-
-package blockcheck
+package panelstore
 
 import (
 	"context"
@@ -12,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/AviaryDevs/solovey-backend/storage/model"
 	feature "github.com/AviaryDevs/solovey-component-blockcheck"
 	"gorm.io/gorm"
 )
@@ -40,10 +37,11 @@ type historyGroupRow struct {
 
 func (historyGroupRow) TableName() string { return feature.HistoryGroupTable }
 
-type historyFilter struct {
-	all     bool
-	groupID string
-	before  string
+// HistoryFilter selects the retained run view and continuation cursor.
+type HistoryFilter struct {
+	All     bool
+	GroupID string
+	Before  string
 }
 
 type historyKey struct {
@@ -69,22 +67,23 @@ func validHistoryID(value string) bool {
 	return value != "" && len(value) <= 64 && strings.Trim(value, "abcdefghijklmnopqrstuvwxyz0123456789-") == ""
 }
 
-func readHistoryPage(ctx context.Context, db *gorm.DB, now time.Time, filter historyFilter) (feature.History, error) {
+// ReadHistoryPage returns the bounded and redacted view of completed runs.
+func (s Store) ReadHistoryPage(ctx context.Context, db *gorm.DB, now time.Time, filter HistoryFilter) (feature.History, error) {
 	page := feature.History{Version: 1, Runs: []feature.HistoryRun{}, Paged: true}
 	if db == nil {
 		return page, errHistoryStorage
 	}
-	before, valid := parseHistoryCursor(filter.before)
-	if filter.before != "" && !valid || filter.groupID != "" && (filter.all || !validHistoryID(filter.groupID)) {
+	before, valid := parseHistoryCursor(filter.Before)
+	if filter.Before != "" && !valid || filter.GroupID != "" && (filter.All || !validHistoryID(filter.GroupID)) {
 		return page, feature.ErrInvalidHistory
 	}
 	err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		query := tx.Model(&historyRunRow{}).Where("finished_at != 0 AND finished_at >= ?", now.Add(-feature.MaxHistoryAge).UnixMicro())
-		if filter.all {
+		if filter.All {
 			query = query.Where("check_all = ?", true)
 		}
-		if filter.groupID != "" {
-			query = query.Where("id IN (?)", tx.Model(&historyGroupRow{}).Select("run_id").Where("group_id = ?", filter.groupID))
+		if filter.GroupID != "" {
+			query = query.Where("id IN (?)", tx.Model(&historyGroupRow{}).Select("run_id").Where("group_id = ?", filter.GroupID))
 		}
 		if valid {
 			query = query.Where("(finished_at < ? OR (finished_at = ? AND id < ?))", before.FinishedAt, before.FinishedAt, before.ID)
@@ -99,7 +98,7 @@ func readHistoryPage(ctx context.Context, db *gorm.DB, now time.Time, filter his
 				page.Next = keys[i-1].cursor()
 				break
 			}
-			run, size, err := readHistoryRun(tx, key, filter.groupID, remaining)
+			run, size, err := readHistoryRun(tx, key, filter.GroupID, remaining)
 			if err != nil {
 				return err
 			}
@@ -172,7 +171,8 @@ func readHistoryRun(tx *gorm.DB, key historyKey, onlyGroup string, remaining int
 	return run, size, nil
 }
 
-func writeHistoryGroup(tx *gorm.DB, id string, position int, item feature.HistoryGroup) error {
+// WriteHistoryGroup appends one completed group to the caller’s admitted run.
+func WriteHistoryGroup(tx *gorm.DB, id string, position int, item feature.HistoryGroup) error {
 	if !validHistoryID(id) || !validHistoryID(item.Report.GroupID) {
 		return feature.ErrInvalidHistory
 	}
@@ -189,11 +189,12 @@ func writeHistoryGroup(tx *gorm.DB, id string, position int, item feature.Histor
 	return nil
 }
 
-func beginHistory(ctx context.Context, db *gorm.DB, id string, now time.Time) error {
+// BeginHistory records a run before group reports arrive.
+func (s Store) BeginHistory(ctx context.Context, db *gorm.DB, id string, now time.Time) error {
 	if db == nil || !validHistoryID(id) {
 		return errHistoryStorage
 	}
-	return writeStoredBlockCheck(ctx, db, errHistoryStorage, func(tx *gorm.DB) error {
+	return s.writeStoredBlockCheck(ctx, db, errHistoryStorage, func(tx *gorm.DB) error {
 		if err := pruneHistory(tx, now); err != nil {
 			return err
 		}
@@ -206,7 +207,7 @@ func writeHistoryRun(tx *gorm.DB, run feature.HistoryRun) error {
 		return feature.ErrInvalidHistory
 	}
 	for i, item := range run.Groups { // legacy migration and callers with a complete run
-		if err := writeHistoryGroup(tx, run.ID, i, item); err != nil {
+		if err := WriteHistoryGroup(tx, run.ID, i, item); err != nil {
 			return err
 		}
 	}
@@ -244,20 +245,21 @@ func pruneHistory(tx *gorm.DB, now time.Time) error {
 	return nil
 }
 
-func retainHistory(ctx context.Context, db *gorm.DB, run feature.HistoryRun) error {
+// RetainHistory completes a stored run and publishes its bounded metadata.
+func (s Store) RetainHistory(ctx context.Context, db *gorm.DB, run feature.HistoryRun) error {
 	if db == nil {
 		return errHistoryStorage
 	}
-	return writeStoredBlockCheck(ctx, db, errHistoryStorage, func(tx *gorm.DB) error {
+	return s.writeStoredBlockCheck(ctx, db, errHistoryStorage, func(tx *gorm.DB) error {
 		return writeHistoryRun(tx, run)
 	})
 }
 
-func migrateHistory(tx *gorm.DB, now time.Time) error {
+func (s Store) migrateHistory(tx *gorm.DB, now time.Time) error {
 	if err := tx.AutoMigrate(&historyRunRow{}, &historyGroupRow{}); err != nil {
 		return err
 	}
-	legacy, err := catalogSetting(tx, feature.HistorySettingKey)
+	legacy, err := s.catalogSetting(tx, feature.HistorySettingKey)
 	if err != nil {
 		return err
 	}
@@ -278,7 +280,7 @@ func migrateHistory(tx *gorm.DB, now time.Time) error {
 				return err
 			}
 		}
-		if err := tx.Where("key = ?", feature.HistorySettingKey).Delete(&model.Setting{}).Error; err != nil {
+		if err := s.settings.Delete(tx, feature.HistorySettingKey); err != nil {
 			return errHistoryStorage
 		}
 	}
