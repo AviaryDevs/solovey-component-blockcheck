@@ -96,8 +96,9 @@ remain absent even when measured times would round to zero. Raw responses, crede
 packet content are never retained. Exports remove attempted addresses, path
 context and egress details.
 
-The Host adapter retains recent manual runs and redacted group reports in its
-existing SQLite storage for 14 days. Older settings migrate in place. The
+The optional `panelstore` adapter retains recent manual runs and redacted group
+reports in the existing Panel SQLite database for 14 days. Panel supplies the
+connection, settings access and writer reservation. Older settings migrate in place. The
 completed operation, including explicit cancellation, publishes the results;
 interrupted work is not shown as a run. The UI pages Check All and individual
 group history independently. A group report that exceeds the single-detail
